@@ -671,6 +671,13 @@ and ``convert_plan_names`` override any default behavior. If those parameters ar
 specified, then Queue Server determines whether to convert names to objects based on
 parameter annotation defined in plan header and ``parameter_annotation_decorator``:
 
+For parameters without a recognized annotation (including unsupported custom Python annotations),
+allowed device and plan names are converted recursively by default. Set
+``operation.convert_unannotated_names`` to ``false`` in the manager configuration to disable this
+fallback. This may break plans relying on implicit conversion; use supported device or plan
+annotations or explicit conversion flags for those parameters. Explicit flags still take precedence
+and apply recursively, and expression evaluation is unchanged. See :ref:`config_file_operation`.
+
 .. code-block:: python
 
   from ophyd.sim import det1, det2, det3, det4
@@ -715,6 +722,11 @@ is possible, but generally not recommended unless absolutely necessary. Overridi
 value is justified when the type of the default value defined in the header is not supported,
 and a different default value of supported type can be defined in the decorator so that
 the plan will behave identically when it is executed in Queue Server or IPython environment.
+
+Decorator defaults follow the same annotation and name-conversion flags as explicitly supplied
+values. Earlier versions could implicitly convert matching names in decorator defaults even when
+the annotation or conversion flags did not request it. Plans relying on that behavior need a
+supported device or plan annotation, or an explicit conversion flag.
 
 .. note::
 

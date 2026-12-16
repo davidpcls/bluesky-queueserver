@@ -848,7 +848,16 @@ def _get_nspace_object(object_name, *, objects_in_nspace, nspace=None):
     return device
 
 
-def prepare_plan(plan, *, plans_in_nspace, devices_in_nspace, allowed_plans, allowed_devices, nspace=None):
+def prepare_plan(
+    plan,
+    *,
+    plans_in_nspace,
+    devices_in_nspace,
+    allowed_plans,
+    allowed_devices,
+    nspace=None,
+    convert_unannotated_names=True,
+):
     """
     Prepare the plan for execution: replace the device names (str) in the plan specification
     by references to ophyd objects; replace plan name by the reference to the plan.
@@ -873,6 +882,9 @@ def prepare_plan(plan, *, plans_in_nspace, devices_in_nspace, allowed_plans, all
         to plans and devices are taken directly from the namespace. The plans and devices still must be
         present in ``plans_in_nspace`` and ``devices_in_nspace``, but those dictionaries may contain
         stale references (e.g. if a plan is interactively replaced by a user).
+    convert_unannotated_names: bool
+        Whether to convert allowed plan and device names in parameters without a recognized annotation,
+        unless overridden by explicit per-parameter conversion flags. Default is True.
 
     Returns
     -------
@@ -946,7 +958,9 @@ def prepare_plan(plan, *, plans_in_nspace, devices_in_nspace, allowed_plans, all
                 )
         return v
 
-    def process_parameter_value(value, pp, objects_in_nspace, group_plans, group_devices, nspace):
+    def process_parameter_value(
+        value, pp, objects_in_nspace, group_plans, group_devices, nspace, *, process_iterables=False
+    ):
         """
         Process a parameter value ``value`` based on parameter description ``pp``
         (``pp = allowed_plans[<plan_name>][<param_name>]``).
@@ -961,8 +975,10 @@ def prepare_plan(plan, *, plans_in_nspace, devices_in_nspace, allowed_plans, all
         sel_object_names, pname_list, dname_list = set(), set(), set()
 
         if "annotation" not in pp:
-            convert_all_plan_names = True if (convert_all_plan_names is None) else convert_all_plan_names
-            convert_all_device_names = True if (convert_all_device_names is None) else convert_all_device_names
+            if convert_all_plan_names is None:
+                convert_all_plan_names = convert_unannotated_names
+            if convert_all_device_names is None:
+                convert_all_device_names = convert_unannotated_names
         elif ("plans" in pp["annotation"]) or ("devices" in pp["annotation"]):
             # 'Custom' annotation: attempt to convert strings only to the devices
             #    and plans that are part of the description.
@@ -989,7 +1005,7 @@ def prepare_plan(plan, *, plans_in_nspace, devices_in_nspace, allowed_plans, all
 
         sel_object_names = pname_list.union(dname_list)
 
-        if sel_object_names or selected_object_tree or eval_all_expressions:
+        if sel_object_names or selected_object_tree or eval_all_expressions or process_iterables:
             value = process_argument(
                 value, objects_in_nspace, sel_object_names, selected_object_tree, nspace, eval_all_expressions
             )
@@ -1042,10 +1058,17 @@ def prepare_plan(plan, *, plans_in_nspace, devices_in_nspace, allowed_plans, all
 
     for p_name in default_params:
         value = default_params[p_name]
-        # Fetch parameter description ({} if parameter is not found)
-        pp = group_plans[plan_name].get(p_name, {})
+        # Decorator defaults did not previously evaluate expressions.
+        pp = {**param_descriptions.get(p_name, {}), "eval_expressions": False}
+        # Preserve the legacy normalization of decorator default iterables when fallback is enabled.
         default_params[p_name] = process_parameter_value(
-            value, pp, items_in_nspace, group_plans, group_devices, nspace
+            value,
+            pp,
+            items_in_nspace,
+            group_plans,
+            group_devices,
+            nspace,
+            process_iterables=convert_unannotated_names,
         )
 
     plan_args_parsed = list(bound_args.args)

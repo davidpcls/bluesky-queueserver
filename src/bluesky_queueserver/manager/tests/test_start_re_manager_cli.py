@@ -50,6 +50,49 @@ _instruction_stop = {"name": "queue_stop", "item_type": "instruction"}
 timeout_env_open = 10
 
 
+@pytest.mark.parametrize("fallback", [None, True, False])
+def test_manager_convert_unannotated_names(tmp_path, re_manager_cmd, monkeypatch, fallback):  # noqa: F811
+    pc_path = copy_default_profile_collection(tmp_path)
+    append_code_to_last_startup_file(
+        pc_path,
+        f"""
+from bluesky.protocols import Movable
+from bluesky_queueserver import parameter_annotation_decorator
+
+@parameter_annotation_decorator({{"parameters": {{"default_device": {{"default": "motor"}}}}}})
+def test_name_conversion(device: Movable, data, default_device: Movable = None):
+    assert device is motor
+    assert default_device is motor
+    assert data["space"] {"is motor" if fallback is not False else '== "motor"'}
+    yield from []
+""",
+    )
+    config_path = tmp_path / "config.yml"
+    config = "operation: {}\n"
+    if fallback is not None:
+        config = f"operation:\n  convert_unannotated_names: {str(fallback).lower()}\n"
+    config_path.write_text(config)
+    settings_path = tmp_path / "settings.yml"
+    monkeypatch.setenv("QSERVER_SETTINGS_SAVE_TO_FILE", str(settings_path))
+    re_manager_cmd([f"--config={config_path}", f"--startup-dir={pc_path}"])
+    assert yaml.safe_load(settings_path.read_text())["convert_unannotated_names"] is (fallback is not False)
+
+    resp, _ = zmq_request("environment_open")
+    assert resp["success"]
+    assert wait_for_condition(time=timeout_env_open, condition=condition_environment_created)
+    item = {"name": "test_name_conversion", "item_type": "plan", "args": ["motor", {"space": "motor"}]}
+    resp, _ = zmq_request("queue_item_add", {"item": item, "user": _user, "user_group": _user_group})
+    assert resp["success"], resp
+    resp, _ = zmq_request("queue_start")
+    assert resp["success"]
+    assert wait_for_condition(time=10, condition=condition_queue_processing_finished)
+    resp, _ = zmq_request("history_get")
+    assert resp["items"][-1]["result"]["exit_status"] == "completed", resp
+    resp, _ = zmq_request("environment_close")
+    assert resp["success"]
+    assert wait_for_condition(time=3, condition=condition_environment_closed)
+
+
 # fmt: off
 @pytest.mark.parametrize("option", ["--verbose", "--quiet", "--silent"])
 # fmt: on

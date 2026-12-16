@@ -5138,6 +5138,170 @@ def test_prepare_plan_2(plan_name, plan, remove_objs, exp_args, exp_kwargs, exp_
             )
 
 
+@pytest.mark.parametrize("fallback", [None, True, False])
+def test_prepare_plan_unannotated_names(fallback):
+    plans, devices, allowed_plans, allowed_devices, nspace = _gen_environment_pp2()
+    options = {} if fallback is None else {"convert_unannotated_names": fallback}
+    plan = {"name": "plan7", "user_group": _user_group, "args": [{"space": ["_pp_dev1", "_pp_p1"]}, "text"]}
+    parsed = prepare_plan(
+        plan, plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans=allowed_plans,
+        allowed_devices=allowed_devices, nspace=nspace, **options,
+    )
+    expected = ["_pp_dev1", "_pp_p1"] if fallback is False else [_pp_dev1, _pp_p1]
+    assert parsed["args"][0] == {"space": expected}
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+@pytest.mark.parametrize("device_flag", [None, True, False])
+@pytest.mark.parametrize("plan_flag", [None, True, False])
+def test_prepare_plan_unannotated_conversion_overrides(fallback, device_flag, plan_flag):
+    plans, devices, allowed_plans, allowed_devices, nspace = _gen_environment_pp2()
+    parameter = allowed_plans[_user_group]["plan7"]["parameters"][0]
+    if device_flag is not None:
+        parameter["convert_device_names"] = device_flag
+    if plan_flag is not None:
+        parameter["convert_plan_names"] = plan_flag
+    plan = {"name": "plan7", "user_group": _user_group, "args": [["_pp_dev1", "_pp_p1"], "text"]}
+    parsed = prepare_plan(
+        plan, plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans=allowed_plans,
+        allowed_devices=allowed_devices, nspace=nspace, convert_unannotated_names=fallback,
+    )
+    expected_device = _pp_dev1 if (fallback if device_flag is None else device_flag) else "_pp_dev1"
+    expected_plan = _pp_p1 if (fallback if plan_flag is None else plan_flag) else "_pp_p1"
+    assert parsed["args"][0] == [expected_device, expected_plan]
+
+
+def test_prepare_plan_annotated_names_without_fallback():
+    plans, devices, allowed_plans, allowed_devices, nspace = _gen_environment_pp2()
+    options = dict(plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans=allowed_plans,
+                   allowed_devices=allowed_devices, nspace=nspace, convert_unannotated_names=False)
+    plan = {"name": "plan8", "user_group": _user_group, "args": ["_pp_dev1", ["_pp_dev2"]]}
+    assert prepare_plan(plan, **options)["args"] == [_pp_dev1, [_pp_dev2]]
+    plan = {"name": "plan5b", "user_group": _user_group, "args": ["_pp_p1"]}
+    assert prepare_plan(plan, **options)["args"] == [_pp_p1]
+    plan = {"name": "plan9", "user_group": _user_group, "args": ["_pp_callable1", ["_pp_callable2.f"]]}
+    assert prepare_plan(plan, **options)["args"] == [_pp_callable1, [_pp_callable2.f]]
+
+
+def test_prepare_plan_unannotated_expression_without_fallback():
+    plans, devices, allowed_plans, allowed_devices, nspace = _gen_environment_pp2()
+    allowed_plans[_user_group]["plan7"]["parameters"][0]["eval_expressions"] = True
+    plan = {"name": "plan7", "user_group": _user_group, "args": ["_pp_callable1", "text"]}
+    parsed = prepare_plan(
+        plan, plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans=allowed_plans,
+        allowed_devices=allowed_devices, nspace=nspace, convert_unannotated_names=False,
+    )
+    assert parsed["args"][0] is _pp_callable1
+
+
+def test_prepare_plan_movable_and_readable_list_without_fallback():
+    def custom_plan(motor: bluesky.protocols.Movable, detectors: list[bluesky.protocols.Readable]):
+        yield from []
+
+    nspace = {"custom_plan": custom_plan, "_pp_dev1": _pp_dev1, "_pp_dev2": _pp_dev2}
+    plans, devices = plans_from_nspace(nspace), devices_from_nspace(nspace)
+    existing_devices = _prepare_devices(devices)
+    existing_plans = _prepare_plans(plans, existing_devices=existing_devices)
+    plan = {"name": "custom_plan", "user_group": _user_group, "args": ["_pp_dev1", ["_pp_dev2"]]}
+    parsed = prepare_plan(
+        plan, plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans={_user_group: existing_plans},
+        allowed_devices={_user_group: existing_devices}, nspace=nspace, convert_unannotated_names=False,
+    )
+    assert parsed["args"] == [_pp_dev1, [_pp_dev2]]
+
+
+def test_prepare_plan_decorator_conversion_overrides_without_fallback():
+    @parameter_annotation_decorator(
+        {"parameters": {"data": {"convert_device_names": True, "convert_plan_names": False}}}
+    )
+    def custom_plan(data):
+        yield from []
+
+    nspace = {"custom_plan": custom_plan, "_pp_p1": _pp_p1, "_pp_dev1": _pp_dev1}
+    plans, devices = plans_from_nspace(nspace), devices_from_nspace(nspace)
+    existing_devices = _prepare_devices(devices)
+    existing_plans = _prepare_plans(plans, existing_devices=existing_devices)
+    plan = {"name": "custom_plan", "user_group": _user_group, "args": [{"values": ["_pp_dev1", "_pp_p1"]}]}
+    parsed = prepare_plan(
+        plan, plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans={_user_group: existing_plans},
+        allowed_devices={_user_group: existing_devices}, nspace=nspace, convert_unannotated_names=False,
+    )
+    assert parsed["args"][0] == {"values": [_pp_dev1, "_pp_p1"]}
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_prepare_plan_decorator_defaults_conversion(fallback):
+    @parameter_annotation_decorator(
+        {"parameters": {
+            "device": {"annotation": "__DEVICE__", "default": "_pp_dev1"},
+            "plan": {"annotation": "__PLAN__", "default": "_pp_p1"},
+            "devices_only": {"default": ["_pp_dev1", "_pp_p1"],
+                             "convert_device_names": True, "convert_plan_names": False},
+            "plans_only": {"default": ["_pp_dev1", "_pp_p1"],
+                           "convert_device_names": False, "convert_plan_names": True},
+            "unannotated": {"default": ["_pp_dev1", "_pp_p1"]},
+            "text": {"annotation": "str", "default": "_pp_dev1"},
+            "callable_default": {"default": "_pp_callable1"},
+        }}
+    )
+    def custom_plan(
+        device=None, plan=None, devices_only=None, plans_only=None, unannotated=None, text=None,
+        callable_default: typing.Callable = None,
+    ):
+        yield from []
+
+    nspace = {"custom_plan": custom_plan, "_pp_p1": _pp_p1, "_pp_dev1": _pp_dev1,
+              "_pp_callable1": _pp_callable1}
+    plans, devices = plans_from_nspace(nspace), devices_from_nspace(nspace)
+    existing_devices = _prepare_devices(devices)
+    existing_plans = _prepare_plans(plans, existing_devices=existing_devices)
+    parsed = prepare_plan(
+        {"name": "custom_plan", "user_group": _user_group},
+        plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans={_user_group: existing_plans},
+        allowed_devices={_user_group: existing_devices}, nspace=nspace, convert_unannotated_names=fallback,
+    )
+    assert parsed["kwargs"] == {
+        "device": _pp_dev1,
+        "plan": _pp_p1,
+        "devices_only": [_pp_dev1, "_pp_p1"],
+        "plans_only": ["_pp_dev1", _pp_p1],
+        "unannotated": [_pp_dev1, _pp_p1] if fallback else ["_pp_dev1", "_pp_p1"],
+        "text": "_pp_dev1",
+        "callable_default": "_pp_callable1",
+    }
+
+
+def test_prepare_plan_decorator_default_tuple_without_fallback():
+    plans, devices, allowed_plans, allowed_devices, nspace = _gen_environment_pp2()
+    parsed = prepare_plan(
+        {"name": "plan6", "user_group": _user_group}, plans_in_nspace=plans, devices_in_nspace=devices,
+        allowed_plans=allowed_plans, allowed_devices=allowed_devices, nspace=nspace,
+        convert_unannotated_names=False,
+    )
+    assert parsed["kwargs"]["strings"] == ("one", "three")
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_prepare_plan_unsupported_annotation_without_fallback(fallback):
+    class Unsupported:
+        pass
+
+    def custom_plan(data: Unsupported):
+        yield from []
+
+    nspace = {"custom_plan": custom_plan, "_pp_dev1": _pp_dev1}
+    plans, devices = plans_from_nspace(nspace), devices_from_nspace(nspace)
+    existing_devices = _prepare_devices(devices)
+    existing_plans = _prepare_plans(plans, existing_devices=existing_devices)
+    assert "annotation" not in existing_plans["custom_plan"]["parameters"][0]
+    plan = {"name": "custom_plan", "user_group": _user_group, "args": [{"space": "_pp_dev1"}]}
+    parsed = prepare_plan(
+        plan, plans_in_nspace=plans, devices_in_nspace=devices, allowed_plans={_user_group: existing_plans},
+        allowed_devices={_user_group: existing_devices}, nspace=nspace, convert_unannotated_names=fallback,
+    )
+    assert parsed["args"][0]["space"] == (_pp_dev1 if fallback else "_pp_dev1")
+
+
 # fmt: off
 @pytest.mark.parametrize("registered_plans, excluded_plans, existing_plans, missing_plans", [
     (["plan1", "plan2"], [], ["plan1", "plan2"], []),

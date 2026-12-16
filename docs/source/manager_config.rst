@@ -152,6 +152,7 @@ most of the supported parameters:
       existing_plans_and_devices_path: ~/.ipython/profile_collection/startup
       user_group_permissions_path: ~/.ipython/profile_collection/startup
     operation:
+      convert_unannotated_names: true
       print_console_output: true
       console_logging_level: NORMAL
       update_existing_plans_and_devices: ENVIRONMENT_OPEN
@@ -297,6 +298,16 @@ operation
 +++++++++
 
 The parameters that define run-time behavior of RE Manager:
+
+- ``convert_unannotated_names`` - controls implicit conversion of allowed device and plan names
+  in parameters without a recognized annotation. The default is ``true`` for compatibility;
+  set it to ``false`` to leave such names as strings. Unsupported custom Python annotations are
+  also treated as unannotated. Disabling conversion may break existing plans that rely on it:
+  annotate parameters with supported device or plan types, or use explicit per-parameter
+  ``convert_device_names`` and ``convert_plan_names`` flags. Explicit flags take precedence,
+  and parameters marked for conversion are still processed recursively, including nested data.
+  This setting does not change validation or expression evaluation. See
+  :ref:`enabling_disabling_name_conversion`.
 
 - ``print_console_output`` - enables (``true``) or disables (``false``) printing of console
   output in the terminal. The value may also be set using ``--console-output`` CLI parameter.

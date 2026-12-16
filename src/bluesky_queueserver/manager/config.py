@@ -225,6 +225,7 @@ _key_mapping = {
     "ipython_control_port": "worker/ipython_control_port",
     "permitted_re_metadata_keys": "worker/permitted_re_metadata_keys",
     "print_console_output": "operation/print_console_output",
+    "convert_unannotated_names": "operation/convert_unannotated_names",
     "console_logging_level": "operation/console_logging_level",
     "update_existing_plans_devices": "operation/update_existing_plans_and_devices",
     "user_group_permissions_reload": "operation/user_group_permissions_reload",
@@ -592,6 +593,11 @@ class Settings:
             value_default=args.console_output,
             value_config=self._get_value_from_config("print_console_output"),
             value_cli=self._args_existing("console_output"),
+        )
+
+        self._settings["convert_unannotated_names"] = self._get_param_boolean(
+            value_default=True,
+            value_config=self._get_value_from_config("convert_unannotated_names"),
         )
 
         self._settings["console_logging_level"] = self._get_console_logging_level()
