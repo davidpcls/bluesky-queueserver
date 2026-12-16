@@ -849,6 +849,7 @@ def start_manager():
         )
 
     config_worker["device_max_depth"] = settings.device_max_depth
+    config_worker["convert_unannotated_names"] = settings.convert_unannotated_names
     config_worker["use_ipython_kernel"] = settings.use_ipython_kernel
 
     config_worker["startup_profile"] = startup_profile

@@ -7,6 +7,17 @@ from ..config import ConfigError, parse_configs
 fln_config_schema = "config_schema.yml"
 
 
+@pytest.mark.parametrize("value", ["true", "false", '"false"'])
+def test_convert_unannotated_names_schema(tmp_path, value):
+    config_path = tmp_path / "config.yml"
+    config_path.write_text(f"operation:\n  convert_unannotated_names: {value}\n")
+    if value.startswith('"'):
+        with pytest.raises(ConfigError, match="ValidationError"):
+            parse_configs(config_path)
+    else:
+        assert parse_configs(config_path)["operation"]["convert_unannotated_names"] is (value == "true")
+
+
 config_00a_success = """
 startup:
   startup_profile: collection_sim

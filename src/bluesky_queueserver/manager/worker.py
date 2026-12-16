@@ -496,6 +496,7 @@ class RunEngineWorker(Process):
                 allowed_plans=allowed_plans,
                 allowed_devices=allowed_devices,
                 nspace=self._re_namespace,
+                convert_unannotated_names=self._config_dict.get("convert_unannotated_names", True),
             )
 
             plan_func = plan_parsed["callable"]
